@@ -1,0 +1,19 @@
+# Environments & secrets
+.env
+backend/.env
+frontend/.env
+
+# Python / Backend
+backend/venv/
+**/__pycache__/
+*.pyc
+backend/smart_crm.db
+backend/instance/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
