@@ -1,74 +1,238 @@
-"""python seed.py  -> creates tables, demo data (300 customers, ~3000 sales, feedback) and trains all models."""
-import random, bcrypt
+"""python seed.py -> seeds real-world small-scale Precision Engineering & Industrial Parts SME data and trains ML models."""
+import random
+import bcrypt
 from datetime import date, timedelta, datetime
 from app import app
-from models import *
+from models import db, User, Customer, Product, Sale, Payment, Interaction, Feedback, Followup
 import ml
-random.seed(7)
-FN = "Rahul Priya Amit Sneha Vikram Anitha Karthik Divya Arjun Meena Suresh Lakshmi Ravi Kavya Ganesh Deepa Vijay Nisha Hari Pooja".split()
-LN = "Sharma Nair Kumar Reddy Singh Iyer Menon Rao Pillai Gupta Krishnan Das".split()
-CITY = "Coimbatore Chennai Bengaluru Hyderabad Kochi Madurai Mumbai Pune".split()
-PROD = {"Software": [("CRM Licence", 25000), ("Billing App", 12000), ("Cloud Backup", 6000)],
-        "Hardware": [("Laptop", 55000), ("Printer", 14000), ("Router", 3500), ("Monitor", 11000)],
-        "Services": [("AMC Contract", 18000), ("Installation", 2500), ("Training", 8000)],
-        "Accessories": [("Keyboard", 1200), ("Mouse", 600), ("UPS", 6500), ("Headset", 1800)]}
-POS = ["Excellent service, very happy", "Great product quality, thank you", "Fast delivery and helpful staff",
-       "Good experience overall", "Support team was very helpful"]
-NEU = ["Product is okay", "Average experience", "Delivered as described", "It works as expected"]
-NEG = ["Delivery was late again, very disappointed", "Billing error on my invoice, charged twice",
-       "Poor support, no one called back", "Product quality is bad, received damaged item",
-       "Price is too expensive compared to others", "Very late delivery and rude response"]
+
+random.seed(24)
+
+FIRST_NAMES = [
+    "Karthik", "Suresh", "Ramesh", "Priya", "Anitha", "Vikram", "Arjun", "Divya",
+    "Murugan", "Lakshmi", "Ganesh", "Deepa", "Senthil", "Kavya", "Prakash", "Meena",
+    "Rajesh", "Nisha", "Harish", "Pooja", "Bala", "Saravanan", "Vignesh", "Revathi",
+]
+LAST_NAMES = [
+    "Subramanian", "Nair", "Reddy", "Iyer", "Gounder", "Patel", "Kulkarni", "Rao",
+    "Pillai", "Menon", "Krishnan", "Sharma", "Deshmukh", "Joshi", "Chettiar", "Verma",
+]
+COMP_PREFIX = [
+    "Sri Murugan", "Kovai", "Apex", "Bharath", "Lakshmi", "Narmada", "Vanguard",
+    "Deccan", "Cauvery", "Metro", "Surya", "Triveni", "Sakthi", "Meenakshi",
+    "Shakti", "Kongu", "Vijaya", "Titan", "Premier", "Navrang", "Prime", "Sovereign",
+]
+COMP_SUFFIX = [
+    "Precision Works", "CNC Turners", "Hydraulics & Valves", "Foundry & Castings",
+    "Engineering Works", "Auto Ancillaries", "Pump Systems", "Fabricators",
+    "Industrial Supplies", "Gear & Drives", "Machineries", "Agro Mills",
+    "Panel Builders", "Tooling Pvt Ltd", "Components", "Metal Craft",
+]
+CITIES = [
+    ("Coimbatore", ["SIDCO Industrial Estate, Kurichi", "Avinashi Road, Peelamedu", "Ganapathy Industrial Hub", "Mettupalayam Road"]),
+    ("Chennai", ["Ambattur Industrial Estate", "Guindy SIDCO Sector", "Sriperumbudur SIPCOT", "Padi Industrial Area"]),
+    ("Hosur", ["SIPCOT Phase I", "SIPCOT Phase II", "Mookandapalli Industrial Area", "Bagalur Road"]),
+    ("Bengaluru", ["Peenya 2nd Stage", "Peenya 4th Phase", "Bommasandra Industrial Area", "Electronic City Phase I"]),
+    ("Pune", ["Bhosari MIDC", "Chakan Industrial Area", "Pimpri Industrial Belt", "Talegaon MIDC"]),
+    ("Rajkot", ["Shapar Veraval GIDC", "Metoda GIDC Gate 2", "Aji Industrial Estate", "Lodhika GIDC"]),
+    ("Madurai", ["Kappalur SIDCO Estate", "K. Pudur Industrial Park", "Thirumangalam Highway", "Dindigul Road"]),
+    ("Hyderabad", ["Balanagar Industrial Estate", "Jeedimetla IDA", "Katedan Industrial Park", "Pashamylaram IDA"]),
+]
+
+PRODUCTS = {
+    "CNC & Machined Parts": [
+        ("SS304 CNC Turned Shaft", 2850),
+        ("Brass Precision Bushing (10 pcs)", 1650),
+        ("MS Flange Coupling 40mm", 1240),
+        ("CNC Alloy Gear Pinion", 4200),
+    ],
+    "Motors & Pumps": [
+        ("1HP Single-Phase Induction Motor", 11800),
+        ("2HP Submersible Borewell Pump", 16500),
+        ("Centrifugal Coolant Pump 0.5HP", 6400),
+        ("VFD Speed Controller 1.5kW", 13200),
+    ],
+    "Valves & Hydraulics": [
+        ("SS Ball Valve 1-Inch Threaded", 1450),
+        ("Hydraulic Pressure Relief Valve", 3900),
+        ("Cast Iron Gate Valve 2-Inch", 5100),
+        ("Pneumatic Solenoid Valve 24V", 2250),
+    ],
+    "Fasteners & Service": [
+        ("HT Hex Bolt & Nut Box (500 pcs)", 1850),
+        ("SKF Deep Groove Bearing 6205 (10 pcs)", 2600),
+        ("Industrial V-Belt B48 Pack", 950),
+        ("Annual Preventive AMC Service", 18500),
+    ],
+}
+
+INTERACTION_NOTES = [
+    "Shared GST quotation for CNC shaft batch; awaiting purchase order",
+    "Confirmed dispatch via TCI Freight and shared LR tracking number",
+    "Followed up on NEFT credit payment due this week",
+    "Technical call on 2HP pump head pressure and motor mounting specs",
+    "Sent brass bushing samples for incoming QC inspection",
+    "Discussed quarterly rate contract renewal and 5% bulk tier pricing",
+    "Field engineer visited workshop for VFD drive commissioning",
+]
+
+POS_FEEDBACK = [
+    "Machining tolerance on SS304 shafts was spot-on, zero QC rejections",
+    "2HP submersible pumps arrived well packed and tested smoothly",
+    "Fast dispatch via lorry transport, helpful technical team",
+    "Consistent SKF bearing quality and reliable ready stock",
+    "Very satisfied with solenoid valve performance on our assembly line",
+]
+NEU_FEEDBACK = [
+    "Delivered as per drawing specifications, packaging was okay",
+    "Standard lead time, GST invoice and DC challan matched the PO",
+    "Product works as expected for our workshop load",
+    "Average turnaround time, material quality is satisfactory",
+]
+NEG_FEEDBACK = [
+    "Delivery was late by 4 days via transporter, held up our assembly line",
+    "Billing error on GST invoice, freight charge was billed twice",
+    "Poor support on motor warranty claim, no call back from service engineer",
+    "Product quality issue on flange batch, surface finish had rust and damage",
+    "Pricing is too expensive compared to local SIDCO vendors",
+    "Very late delivery and rude response from dispatch desk",
+]
 
 with app.app_context():
-    db.drop_all(); db.create_all()
+    db.drop_all()
+    db.create_all()
+
     pw = lambda p: bcrypt.hashpw(p.encode(), bcrypt.gensalt()).decode()
-    db.session.add_all([User(name="Admin", email="admin@crm.com", password_hash=pw("Admin@123"), role="admin"),
-                        User(name="Staff One", email="staff1@crm.com", password_hash=pw("Staff@123")),
-                        User(name="Staff Two", email="staff2@crm.com", password_hash=pw("Staff@123"))])
-    prods = [Product(name=n, category=c, price=p) for c, l in PROD.items() for n, p in l]
-    db.session.add_all(prods); db.session.commit()
-    today = date.today(); start = today - timedelta(days=540)
-    for i in range(300):
-        n = f"{random.choice(FN)} {random.choice(LN)}"
-        c = Customer(name=n, email=f"{n.lower().replace(' ', '.')}{i}@mail.com", phone=f"9{random.randint(100000000, 999999999)}",
-                     company=f"{random.choice(LN)} Enterprises", city=random.choice(CITY),
-                     created_at=datetime.combine(start + timedelta(days=random.randint(0, 500)), datetime.min.time()))
-        db.session.add(c); db.session.flush()
-        kind = random.choices(["loyal", "normal", "churner", "new"], [0.2, 0.45, 0.25, 0.1])[0]
-        first = c.created_at.date()
-        last = today - timedelta(days=random.randint(120, 400)) if kind == "churner" else today
-        if kind == "new": first = today - timedelta(days=random.randint(5, 60))
-        nsales = {"loyal": random.randint(15, 30), "normal": random.randint(5, 14), "churner": random.randint(2, 8), "new": random.randint(1, 3)}[kind]
-        if last <= first: last = first + timedelta(days=10)
-        for _ in range(nsales):
-            p = random.choice(prods[:4] if kind == "loyal" and random.random() < .5 else prods)
-            q = random.randint(1, 3); d = first + timedelta(days=random.randint(0, (min(last, today) - first).days))
-            s = Sale(customer_id=c.id, product_id=p.id, quantity=q, amount=float(p.price) * q, sale_date=d)
-            db.session.add(s); db.session.flush()
-            st = "paid" if (today - d).days > 45 or random.random() < .85 else random.choice(["pending", "partial"])
-            paid = float(s.amount) if st == "paid" else (float(s.amount) / 2 if st == "partial" else 0)
-            db.session.add(Payment(sale_id=s.id, customer_id=c.id, amount_paid=paid, due_amount=float(s.amount) - paid,
-                                   payment_date=d if paid else None, due_date=d + timedelta(days=15),
-                                   method=random.choice(["UPI", "Card", "Cash", "Bank"]), status=st))
-        for _ in range(random.randint(1, 5)):
-            db.session.add(Interaction(customer_id=c.id, type=random.choice(["call", "email", "meeting", "whatsapp", "visit"]),
-                                       notes="Discussed requirements and follow-up",
-                                       interaction_date=datetime.combine(first + timedelta(days=random.randint(0, max(1, (last - first).days))), datetime.min.time())))
-        for _ in range(random.randint(1, 3)):
-            w = [0.2, 0.2, 0.6] if kind == "churner" else [0.65, 0.2, 0.15]
-            msg = random.choice(random.choices([POS, NEU, NEG], w)[0])
-            lab, sc = ml.sentiment(msg)
-            db.session.add(Feedback(customer_id=c.id, message=msg, rating={"positive": 5, "neutral": 3, "negative": random.randint(1, 2)}[lab],
-                                    sentiment=lab, sentiment_score=sc, is_complaint=lab == "negative",
-                                    status=random.choice(["open", "resolved"]) if lab == "negative" else "resolved",
-                                    created_at=datetime.combine(today - timedelta(days=random.randint(0, 300)), datetime.min.time())))
-    # deliberate anomalies: two spike days
-    for k in (40, 95):
-        c = random.randint(1, 300)
-        for _ in range(6): db.session.add(Sale(customer_id=c, product_id=prods[3].id, quantity=3, amount=165000, sale_date=today - timedelta(days=k)))
+    db.session.add_all([
+        User(name="Karthikeyan R", email="admin@crm.com", password_hash=pw("Admin@123"), role="admin"),
+        User(name="Divya Menon", email="staff1@crm.com", password_hash=pw("Staff@123"), role="staff"),
+        User(name="Arjun Nair", email="staff2@crm.com", password_hash=pw("Staff@123"), role="staff"),
+    ])
+
+    prods = [Product(name=n, category=c, price=p) for c, items in PRODUCTS.items() for n, p in items]
+    db.session.add_all(prods)
     db.session.commit()
-    print("Data seeded. Training models...")
+
+    today = date.today()
+    start = today - timedelta(days=540)
+    used_companies = set()
+
+    for i in range(240):
+        person = f"{random.choice(FIRST_NAMES)} {random.choice(LAST_NAMES)}"
+        while True:
+            company = f"{random.choice(COMP_PREFIX)} {random.choice(COMP_SUFFIX)}"
+            if company not in used_companies or len(used_companies) > 300:
+                used_companies.add(company)
+                break
+        slug = "".join(ch for ch in company.lower() if ch.isalnum())[:16]
+        city, streets = random.choice(CITIES)
+        address = f"Plot {random.randint(12, 185)}, {random.choice(streets)}, {city}"
+        phone = f"{random.choice(['98', '94', '97', '96', '99'])}{random.randint(10000000, 99999999)}"
+        role_mail = random.choice(["purchase", "accounts", "stores", "orders"])
+
+        kind = random.choices(["oem_loyal", "workshop", "churner", "new"], [0.22, 0.45, 0.23, 0.10])[0]
+        created_day = (today - timedelta(days=random.randint(5, 55))) if kind == "new" else (start + timedelta(days=random.randint(0, 140)))
+        c = Customer(
+            name=person,
+            email=f"{role_mail}@{slug}{i}.in",
+            phone=phone,
+            company=company,
+            city=city,
+            address=address,
+            created_at=datetime.combine(created_day, datetime.min.time()),
+        )
+        db.session.add(c)
+        db.session.flush()
+
+        first = c.created_at.date()
+        last = today - timedelta(days=random.randint(120, 260)) if kind == "churner" else today
+        if last <= first:
+            last = first + timedelta(days=10)
+
+        nsales = {
+            "oem_loyal": random.randint(14, 26),
+            "workshop": random.randint(5, 13),
+            "churner": random.randint(2, 7),
+            "new": random.randint(1, 3),
+        }[kind]
+
+        for _ in range(nsales):
+            pool = prods[:8] if kind == "oem_loyal" and random.random() < 0.6 else prods
+            p = random.choice(pool)
+            qty = random.randint(2, 8) if kind == "oem_loyal" else random.randint(1, 4)
+            span = max(1, (min(last, today) - first).days)
+            d = first + timedelta(days=random.randint(0, span))
+            amt = round(float(p.price) * qty, 2)
+            s = Sale(customer_id=c.id, product_id=p.id, quantity=qty, amount=amt, sale_date=d)
+            db.session.add(s)
+            db.session.flush()
+
+            age = (today - d).days
+            st = "paid" if age > 45 or random.random() < 0.80 else random.choice(["pending", "partial"])
+            paid = amt if st == "paid" else (round(amt * 0.5, 2) if st == "partial" else 0.0)
+            due_dt = d + timedelta(days=15)
+            db.session.add(Payment(
+                sale_id=s.id,
+                customer_id=c.id,
+                amount_paid=paid,
+                due_amount=round(amt - paid, 2),
+                payment_date=d if paid else None,
+                due_date=due_dt,
+                method=random.choice(["Bank", "UPI", "Card", "Cash"]),
+                status=st,
+            ))
+            if st != "paid" and random.random() < 0.35:
+                db.session.add(Followup(
+                    customer_id=c.id,
+                    reason=f"Collect ₹{int(amt - paid):,} ({company})",
+                    due_date=due_dt,
+                    status="pending",
+                ))
+
+        for _ in range(random.randint(1, 4)):
+            span = max(1, (min(last, today) - first).days)
+            idate = datetime.combine(first + timedelta(days=random.randint(0, span)), datetime.min.time())
+            db.session.add(Interaction(
+                customer_id=c.id,
+                type=random.choice(["call", "email", "meeting", "whatsapp", "visit"]),
+                notes=random.choice(INTERACTION_NOTES),
+                interaction_date=idate,
+            ))
+
+        for _ in range(random.randint(1, 3)):
+            weights = [0.15, 0.20, 0.65] if kind == "churner" else [0.68, 0.18, 0.14]
+            msg = random.choice(random.choices([POS_FEEDBACK, NEU_FEEDBACK, NEG_FEEDBACK], weights)[0])
+            lab, sc = ml.sentiment(msg)
+            db.session.add(Feedback(
+                customer_id=c.id,
+                message=msg,
+                rating={"positive": 5, "neutral": 3, "negative": random.randint(1, 2)}[lab],
+                sentiment=lab,
+                sentiment_score=sc,
+                is_complaint=lab == "negative",
+                status=random.choice(["open", "resolved"]) if lab == "negative" else "resolved",
+                created_at=datetime.combine(today - timedelta(days=random.randint(0, 280)), datetime.min.time()),
+            ))
+
+    # Realistic quarterly OEM bulk procurement spikes for Anomaly Detection
+    for days_ago in (38, 92):
+        cid = random.randint(1, 240)
+        for _ in range(6):
+            p = prods[5]  # 2HP Submersible Borewell Pump
+            qty = 3
+            amt = float(p.price) * qty
+            s = Sale(customer_id=cid, product_id=p.id, quantity=qty, amount=amt, sale_date=today - timedelta(days=days_ago))
+            db.session.add(s)
+            db.session.flush()
+            db.session.add(Payment(
+                sale_id=s.id, customer_id=cid, amount_paid=amt, due_amount=0,
+                payment_date=s.sale_date, due_date=s.sale_date + timedelta(days=15), method="Bank", status="paid",
+            ))
+
+    db.session.commit()
+    print("Precision Engineering MSME data seeded. Training models...")
     print("Churn:", ml.train_churn(app.config["CHURN_DAYS"]))
     print("Segments:", ml.segment())
     print("CLV:", ml.train_clv())
+    print("Anomalies:", len(ml.anomalies()["anomalies"]), "days flagged")
     print("Done. Login: admin@crm.com / Admin@123")

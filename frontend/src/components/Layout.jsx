@@ -91,7 +91,7 @@ export default function Layout() {
       <header className="topbar">
         <div className="topbar-brand d-flex align-items-center gap-2 me-1" role="button" onClick={() => go("/")}>
           <span className="brand-mark" style={{ width: 34, height: 34, borderRadius: 11 }}><FaChartBar size={17} /></span>
-          <span className="fw-bold d-none d-sm-inline" style={{ color: "var(--ink-strong)", fontSize: "0.96rem", whiteSpace: "nowrap" }}>Smart CRM</span>
+          <span className="fw-bold d-none d-sm-inline" style={{ color: "var(--ink-strong)", fontSize: "0.96rem", whiteSpace: "nowrap" }}>Customer Insight Hub</span>
         </div>
         <div className="search">
           <div className="input-group"><span className="input-group-text border-0"><FiSearch /></span>

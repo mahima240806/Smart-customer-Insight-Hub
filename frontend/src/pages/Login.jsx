@@ -14,7 +14,7 @@ export default function Login() {
   };
   return <div className="login-wrap">
     <div className="login-art"><span className="brand-mark" style={{ width: 64, height: 64, borderRadius: 18 }}><FaChartBar size={32} /></span>
-      <h1 className="fw-bold mt-3">Smart Customer Insight Hub</h1>
+      <h1 className="fw-bold mt-3">Customer Insight Hub</h1>
       <p className="fs-5 text-muted" style={{ maxWidth: 440 }}>Customers, revenue and feedback in one place, with AI that explains what the numbers mean.</p></div>
     <div className="d-flex align-items-center justify-content-center p-4">
       <form onSubmit={submit} className="panel" style={{ maxWidth: 400, width: "100%", height: "auto" }} noValidate>
