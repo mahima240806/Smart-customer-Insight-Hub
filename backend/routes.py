@@ -54,6 +54,12 @@ def change_pw():
     u.password_hash = bcrypt.hashpw(d["new"].encode(), bcrypt.gensalt()).decode(); db.session.commit()
     return ok(msg="Password changed")
 
+@api.get("/auth/me")
+@jwt_required()
+def auth_me():
+    u = db.session.get(User, int(get_jwt_identity()))
+    return ok(u.to_dict()) if u else err("User not found", 404)
+
 # ------------- MODULE 1: CUSTOMERS -------------
 FIELDS = ["name", "email", "phone", "company", "city", "address", "status"]
 def validate(d):
@@ -126,16 +132,34 @@ def products(): return ok([p.to_dict() for p in Product.query.order_by(Product.n
 @api.post("/sales")
 @jwt_required()
 def record_sale():
+    from gst import calculate_gst_values, infer_state_and_supply, next_invoice_number
     d = request.json or {}
     c = db.get_or_404(Customer, d.get("customer_id"))
     p = db.get_or_404(Product, d.get("product_id"))
     qty = int(d.get("quantity", 1) or 1)
     if qty < 1: return err("Quantity must be at least 1")
-    amt = round(float(p.price) * qty, 2)
+    base_amt = round(float(p.price) * qty, 2)
+    gst_rate = float(d.get("gst_rate", 18) if d.get("gst_rate") not in (None, "") else 18)
+    tax_mode = d.get("tax_mode") if d.get("tax_mode") in ("exclusive", "inclusive") else "exclusive"
+    state, supply = infer_state_and_supply(c.city, d.get("supply_type"), d.get("customer_state"))
+    try:
+        calc = calculate_gst_values(base_amt, gst_rate, supply, tax_mode)
+    except ValueError as e:
+        return err(str(e))
+    amt = calc["total_amount"]
     raw_paid = d.get("amount_paid")
     paid = amt if raw_paid in (None, "") else float(raw_paid)
     if paid < 0 or paid > amt: return err("Paid amount must be between 0 and total")
-    s = Sale(customer_id=c.id, product_id=p.id, quantity=qty, amount=amt, sale_date=date.today())
+    inv_no = (d.get("invoice_number") or "").strip() or next_invoice_number(date.today())
+    if Sale.query.filter_by(invoice_number=inv_no).first():
+        return err("Invoice number already exists")
+    s = Sale(
+        customer_id=c.id, product_id=p.id, quantity=qty, amount=amt, sale_date=date.today(),
+        invoice_number=inv_no, taxable_amount=calc["taxable_amount"], gst_rate=calc["gst_rate"],
+        supply_type=supply, customer_state=state, tax_mode=tax_mode,
+        cgst_amount=calc["cgst_amount"], sgst_amount=calc["sgst_amount"],
+        igst_amount=calc["igst_amount"], total_gst=calc["total_gst"], status="active",
+    )
     db.session.add(s); db.session.flush()
     st = "paid" if paid >= amt else "partial" if paid > 0 else "pending"
     db.session.add(Payment(sale_id=s.id, customer_id=s.customer_id, amount_paid=paid, due_amount=round(amt - paid, 2),
@@ -453,5 +477,48 @@ def search():
 @api.get("/settings/ai")
 @jwt_required()
 def ai_status():
-    import os; p = os.getenv("LLM_PROVIDER", "none")
-    return ok({"provider": p, "configured": bool(os.getenv(f"{p.upper()}_API_KEY"))})
+    import os
+    from config import reload_env
+    from ai import _valid_key
+    reload_env()
+    p = os.getenv("LLM_PROVIDER", "none").lower()
+    model = os.getenv(f"{p.upper()}_MODEL", "gemini-3.5-flash-lite" if p == "gemini" else "")
+    return ok({"provider": p, "model": model, "configured": _valid_key(os.getenv(f"{p.upper()}_API_KEY"))})
+
+@api.put("/settings/ai")
+@admin_only
+def save_ai_settings():
+    import os
+    from dotenv import set_key
+    from config import _BACKEND_ENV, _ROOT_ENV, reload_env
+    from ai import _valid_key
+    d = request.json or {}
+    provider = (d.get("provider") or os.getenv("LLM_PROVIDER", "gemini")).strip().lower()
+    if provider not in ("gemini", "anthropic", "openai", "groq", "none"):
+        return err("Unsupported LLM provider")
+    model = (d.get("model") or "").strip()
+    api_key = (d.get("api_key") or "").strip()
+
+    for env_path in (_BACKEND_ENV, _ROOT_ENV):
+        if os.path.exists(env_path) or env_path == _BACKEND_ENV:
+            set_key(env_path, "LLM_PROVIDER", provider, quote_mode="never")
+            if model and provider != "none":
+                set_key(env_path, f"{provider.upper()}_MODEL", model, quote_mode="never")
+            if api_key and provider != "none":
+                set_key(env_path, f"{provider.upper()}_API_KEY", api_key, quote_mode="never")
+
+    reload_env()
+    cur_model = os.getenv(f"{provider.upper()}_MODEL", model)
+    return ok({
+        "provider": provider,
+        "model": cur_model,
+        "configured": _valid_key(os.getenv(f"{provider.upper()}_API_KEY")),
+    }, "AI provider settings saved")
+
+@api.post("/settings/ai/test")
+@jwt_required()
+def test_ai_settings():
+    ans = llm("Reply in one short sentence confirming the AI assistant is connected for Customer Insight Hub.")
+    if not ans:
+        return err("Could not get a response from the configured LLM. Check your API key and model.", 400)
+    return ok({"reply": ans.strip()}, "AI provider connected and verified")

@@ -9,11 +9,15 @@ import api from "../api";
 import { Loader, Badge, Empty, Kpi, Change, PageHead } from "../components/ui";
 import { inr, inrShort, fmtDate, PALETTE, monthLabel } from "../utils";
 
+const TN_CITIES = new Set(["coimbatore", "chennai", "hosur", "madurai", "tiruppur", "salem", "trichy", "erode", "vellore", "tamil nadu"]);
+const inr2 = (v) => "₹" + Number(v || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 export default function Revenue() {
   const [sum, setSum] = useState(null); const [pending, setPending] = useState([]); const [tx, setTx] = useState([]);
   const [range, setRange] = useState({ from: "", to: "" });
   const [show, setShow] = useState(false); const [products, setProducts] = useState([]); const [custs, setCusts] = useState([]);
-  const [f, setF] = useState({ customer_id: "", product_id: "", quantity: 1, amount_paid: "", method: "UPI" }); const [cq, setCq] = useState("");
+  const [gstRates, setGstRates] = useState([]); const [selCust, setSelCust] = useState(null);
+  const [f, setF] = useState({ customer_id: "", product_id: "", quantity: 1, amount_paid: "", method: "UPI", gst_rate: 18, supply_type: "intra", tax_mode: "exclusive" }); const [cq, setCq] = useState("");
   const [failed, setFailed] = useState(false); const [busy, setBusy] = useState(false);
   const load = () => {
     setFailed(false);
@@ -24,17 +28,31 @@ export default function Revenue() {
     ]).catch(() => setFailed(true));
   };
   useEffect(load, [range]);
-  useEffect(() => { if (show && !products.length) api.get("/products").then((r) => setProducts(r.data)).catch(() => {}); }, [show]);
+  useEffect(() => {
+    if (!show) return;
+    if (!products.length) api.get("/products").then((r) => setProducts(r.data)).catch(() => {});
+    if (!gstRates.length) api.get("/gst/rates").then((r) => setGstRates(r.data?.rates || [])).catch(() => {});
+  }, [show]);
   useEffect(() => { if (cq.length > 1) api.get("/customers", { params: { search: cq, per_page: 8 } }).then((r) => setCusts(r.data.items)).catch(() => {}); }, [cq]);
-  const prod = products.find((p) => p.id === +f.product_id); const total = prod ? prod.price * f.quantity : 0;
+  const prod = products.find((p) => p.id === +f.product_id);
+  const baseAmt = prod ? Number(prod.price) * f.quantity : 0;
+  const gRate = Number(f.gst_rate || 0);
+  const taxableAmt = f.tax_mode === "inclusive" ? +(baseAmt * 100 / (100 + gRate)).toFixed(2) : +baseAmt.toFixed(2);
+  const totalGst = f.tax_mode === "inclusive" ? +(baseAmt - taxableAmt).toFixed(2) : +(taxableAmt * gRate / 100).toFixed(2);
+  const total = f.tax_mode === "inclusive" ? +baseAmt.toFixed(2) : +(taxableAmt + totalGst).toFixed(2);
+  const cgstAmt = f.supply_type === "intra" ? +(totalGst / 2).toFixed(2) : 0;
+  const sgstAmt = f.supply_type === "intra" ? +(totalGst - cgstAmt).toFixed(2) : 0;
+  const igstAmt = f.supply_type === "inter" ? totalGst : 0;
   const saveSale = async () => {
     if (!f.customer_id || !f.product_id) return toast.warn("Choose a customer and a product.");
     const paid = f.amount_paid === "" ? total : +f.amount_paid;
     if (Number.isNaN(paid) || paid < 0 || paid > total) return toast.warn("Paid amount must be between 0 and total.");
     setBusy(true);
     try {
-      const r = await api.post("/sales", { ...f, amount_paid: paid });
-      toast.success(r.message); setShow(false); setF({ customer_id: "", product_id: "", quantity: 1, amount_paid: "", method: "UPI" }); setCq(""); load();
+      const r = await api.post("/sales", { ...f, customer_state: selCust?.city || undefined, amount_paid: paid });
+      toast.success(`${r.message} (${r.data?.invoice_number || "GST saved"})`); setShow(false);
+      setF({ customer_id: "", product_id: "", quantity: 1, amount_paid: "", method: "UPI", gst_rate: 18, supply_type: "intra", tax_mode: "exclusive" });
+      setCq(""); setSelCust(null); load();
     } catch {} finally { setBusy(false); }
   };
   const markPaid = async (id) => { try { await api.put(`/payments/${id}/paid`); toast.success("Marked as paid"); load(); } catch {} };
@@ -83,9 +101,12 @@ export default function Revenue() {
       <Modal.Header closeButton><Modal.Title>Record sale</Modal.Title></Modal.Header>
       <Modal.Body>
         <label className="form-label small">Customer</label>
-        <input className="form-control mb-1" placeholder="Type a name to search" value={cq} onChange={(e) => { setCq(e.target.value); setF({ ...f, customer_id: "" }); }} />
+        <input className="form-control mb-1" placeholder="Type a name to search" value={cq} onChange={(e) => { setCq(e.target.value); setF({ ...f, customer_id: "" }); setSelCust(null); }} />
         {cq.length > 1 && !f.customer_id && <div className="border rounded mb-2">{custs.map((c) =>
-          <div key={c.id} role="button" className="px-2 py-1 small" onClick={() => { setF({ ...f, customer_id: c.id }); setCq(c.name); }}>{c.name} · {c.city}</div>)}</div>}
+          <div key={c.id} role="button" className="px-2 py-1 small" onClick={() => {
+            const st = TN_CITIES.has((c.city || "").trim().toLowerCase()) ? "intra" : "inter";
+            setF({ ...f, customer_id: c.id, supply_type: st }); setSelCust(c); setCq(c.name);
+          }}>{c.name} · {c.city}</div>)}</div>}
         <label className="form-label small mt-2">Product</label>
         <select className="form-select mb-2" value={f.product_id} onChange={(e) => setF({ ...f, product_id: e.target.value })}>
           <option value="">Choose a product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} ({inr(p.price)})</option>)}</select>
@@ -93,9 +114,26 @@ export default function Revenue() {
           <input type="number" min="1" className="form-control" value={f.quantity} onChange={(e) => setF({ ...f, quantity: Math.max(1, +e.target.value) })} /></div>
           <div className="col"><label className="form-label small">Payment method</label>
           <select className="form-select" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>{["UPI", "Card", "Cash", "Bank"].map((m) => <option key={m}>{m}</option>)}</select></div></div>
+        <div className="row g-2 mt-1">
+          <div className="col-4"><label className="form-label small">GST Rate</label>
+            <select className="form-select" value={f.gst_rate} onChange={(e) => setF({ ...f, gst_rate: +e.target.value })}>
+              {(gstRates.length ? gstRates : [0, 5, 12, 18, 28].map((r) => ({ id: r, rate: r }))).map((r) => <option key={r.id} value={r.rate}>{Number(r.rate)}%</option>)}
+            </select></div>
+          <div className="col-4"><label className="form-label small">Supply Type</label>
+            <select className="form-select" value={f.supply_type} onChange={(e) => setF({ ...f, supply_type: e.target.value })}>
+              <option value="intra">Intra (TN)</option><option value="inter">Inter-State</option>
+            </select></div>
+          <div className="col-4"><label className="form-label small">Tax Mode</label>
+            <select className="form-select" value={f.tax_mode} onChange={(e) => setF({ ...f, tax_mode: e.target.value })}>
+              <option value="exclusive">Exclusive</option><option value="inclusive">Inclusive</option>
+            </select></div>
+        </div>
         <label className="form-label small mt-2">Amount paid now (leave empty if fully paid)</label>
         <input type="number" className="form-control" value={f.amount_paid} placeholder={total ? String(total) : ""} onChange={(e) => setF({ ...f, amount_paid: e.target.value })} />
-        <div className="mt-3 fw-bold">Total: {inr(total)}</div>
+        <div className="mt-3 p-2 rounded small" style={{ background: "rgba(255,107,43,0.08)" }}>
+          <div>Taxable: <strong>{inr2(taxableAmt)}</strong> · {f.supply_type === "intra" ? `CGST ${inr2(cgstAmt)} + SGST ${inr2(sgstAmt)}` : `IGST ${inr2(igstAmt)}`}</div>
+          <div className="fw-bold mt-1">Invoice Total (incl. GST {inr2(totalGst)}): {inr2(total)}</div>
+        </div>
       </Modal.Body>
       <Modal.Footer><Button variant="light" onClick={() => setShow(false)}>Cancel</Button><Button disabled={busy} onClick={saveSale}>{busy ? "Saving…" : "Record sale"}</Button></Modal.Footer>
     </Modal>

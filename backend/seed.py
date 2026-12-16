@@ -3,7 +3,9 @@ import random
 import bcrypt
 from datetime import date, timedelta, datetime
 from app import app
-from models import db, User, Customer, Product, Sale, Payment, Interaction, Feedback, Followup
+from models import db, User, Customer, Product, Sale, Payment, Interaction, Feedback, Followup, GSTRate, PurchaseGST
+from gst import calculate_gst_values, ensure_default_rates, infer_state_and_supply, resolve_itc
+from integrations import ensure_default_integrations
 import ml
 
 random.seed(24)
@@ -101,10 +103,11 @@ NEG_FEEDBACK = [
 with app.app_context():
     db.drop_all()
     db.create_all()
+    ensure_default_rates()
 
     pw = lambda p: bcrypt.hashpw(p.encode(), bcrypt.gensalt()).decode()
     db.session.add_all([
-        User(name="Karthikeyan R", email="admin@crm.com", password_hash=pw("Admin@123"), role="admin"),
+        User(name="Mahima S", email="admin@crm.com", password_hash=pw("Admin@123"), role="admin"),
         User(name="Divya Menon", email="staff1@crm.com", password_hash=pw("Staff@123"), role="staff"),
         User(name="Arjun Nair", email="staff2@crm.com", password_hash=pw("Staff@123"), role="staff"),
     ])
@@ -116,6 +119,8 @@ with app.app_context():
     today = date.today()
     start = today - timedelta(days=540)
     used_companies = set()
+    inv_seq = 1000
+    rate_choices = [5.0, 12.0, 18.0, 18.0, 18.0, 28.0, 0.0]
 
     for i in range(240):
         person = f"{random.choice(FIRST_NAMES)} {random.choice(LAST_NAMES)}"
@@ -162,26 +167,51 @@ with app.app_context():
             qty = random.randint(2, 8) if kind == "oem_loyal" else random.randint(1, 4)
             span = max(1, (min(last, today) - first).days)
             d = first + timedelta(days=random.randint(0, span))
-            amt = round(float(p.price) * qty, 2)
-            s = Sale(customer_id=c.id, product_id=p.id, quantity=qty, amount=amt, sale_date=d)
+            base_amt = round(float(p.price) * qty, 2)
+            c_state, s_type = infer_state_and_supply(city)
+            g_rate = 18.0 if p.category in ("CNC & Machined Parts", "Motors & Pumps") else random.choice(rate_choices)
+            t_mode = "exclusive" if random.random() < 0.85 else "inclusive"
+            gst = calculate_gst_values(base_amt, g_rate, s_type, t_mode)
+            amt = gst["total_amount"]
+            inv_seq += 1
+            sale_status = "cancelled" if random.random() < 0.03 else "active"
+            s = Sale(
+                customer_id=c.id,
+                product_id=p.id,
+                quantity=qty,
+                amount=amt,
+                sale_date=d,
+                invoice_number=f"INV-{d.year}-{inv_seq:04d}",
+                taxable_amount=gst["taxable_amount"],
+                gst_rate=gst["gst_rate"],
+                supply_type=gst["supply_type"],
+                customer_state=c_state,
+                tax_mode=gst["tax_mode"],
+                cgst_amount=gst["cgst_amount"],
+                sgst_amount=gst["sgst_amount"],
+                igst_amount=gst["igst_amount"],
+                total_gst=gst["total_gst"],
+                status=sale_status,
+            )
             db.session.add(s)
             db.session.flush()
 
             age = (today - d).days
-            st = "paid" if age > 45 or random.random() < 0.80 else random.choice(["pending", "partial"])
-            paid = amt if st == "paid" else (round(amt * 0.5, 2) if st == "partial" else 0.0)
+            st = "paid" if sale_status == "cancelled" or age > 45 or random.random() < 0.80 else random.choice(["pending", "partial"])
+            paid = 0.0 if sale_status == "cancelled" else (amt if st == "paid" else (round(amt * 0.5, 2) if st == "partial" else 0.0))
+            due_amt = 0.0 if sale_status == "cancelled" else round(amt - paid, 2)
             due_dt = d + timedelta(days=15)
             db.session.add(Payment(
                 sale_id=s.id,
                 customer_id=c.id,
                 amount_paid=paid,
-                due_amount=round(amt - paid, 2),
+                due_amount=due_amt,
                 payment_date=d if paid else None,
                 due_date=due_dt,
                 method=random.choice(["Bank", "UPI", "Card", "Cash"]),
                 status=st,
             ))
-            if st != "paid" and random.random() < 0.35:
+            if sale_status == "active" and st != "paid" and random.random() < 0.35:
                 db.session.add(Followup(
                     customer_id=c.id,
                     reason=f"Collect ₹{int(amt - paid):,} ({company})",
@@ -220,8 +250,28 @@ with app.app_context():
         for _ in range(6):
             p = prods[5]  # 2HP Submersible Borewell Pump
             qty = 3
-            amt = float(p.price) * qty
-            s = Sale(customer_id=cid, product_id=p.id, quantity=qty, amount=amt, sale_date=today - timedelta(days=days_ago))
+            sdate = today - timedelta(days=days_ago)
+            gst = calculate_gst_values(float(p.price) * qty, 18.0, "intra", "exclusive")
+            amt = gst["total_amount"]
+            inv_seq += 1
+            s = Sale(
+                customer_id=cid,
+                product_id=p.id,
+                quantity=qty,
+                amount=amt,
+                sale_date=sdate,
+                invoice_number=f"INV-{sdate.year}-{inv_seq:04d}",
+                taxable_amount=gst["taxable_amount"],
+                gst_rate=gst["gst_rate"],
+                supply_type="intra",
+                customer_state="Tamil Nadu",
+                tax_mode="exclusive",
+                cgst_amount=gst["cgst_amount"],
+                sgst_amount=gst["sgst_amount"],
+                igst_amount=gst["igst_amount"],
+                total_gst=gst["total_gst"],
+                status="active",
+            )
             db.session.add(s)
             db.session.flush()
             db.session.add(Payment(
@@ -229,7 +279,47 @@ with app.app_context():
                 payment_date=s.sale_date, due_date=s.sale_date + timedelta(days=15), method="Bank", status="paid",
             ))
 
+    # Realistic MSME Purchase GST & Input Tax Credit (ITC) records
+    SUPPLIERS = [
+        ("Salem Steel Alloys Pvt Ltd", "33AABCS1429B1Z5", "Tamil Nadu", "intra", 18.0, True, True, "claimed", "Eligible Sec 16(1) raw material input verified in GSTR-2B"),
+        ("Kovai Carbide Toolings", "33AAACK8821D1Z2", "Tamil Nadu", "intra", 18.0, True, True, "claimed", "Verified CNC cutting inserts used in taxable production"),
+        ("Bharat Bearings & Drives", "29AAACB4419M1Z9", "Karnataka", "inter", 18.0, True, True, "claimed", "Inter-state IGST purchase verified against e-way bill"),
+        ("Peenya Hydraulics Components", "29AADCP7732K1Z1", "Karnataka", "inter", 28.0, True, True, "claimed", "Capital spare assembly — eligible after invoice matching"),
+        ("Ambattur Industrial Lubricants", "33AABCA5510E1Z8", "Tamil Nadu", "intra", 18.0, True, False, "pending", "Awaiting GSTR-2B reflection before ITC claim"),
+        ("Sri Lakshmi Packaging Cartons", "33AABCS9012H1Z4", "Tamil Nadu", "intra", 12.0, True, True, "claimed", "Packing material input ITC verified"),
+        ("Gujarat Forgings & Flanges", "24AAACG3190L1Z7", "Gujarat", "inter", 18.0, True, False, "pending", "Goods received; supplier GSTR-1 filing pending"),
+        ("Kovai Executive Canteen Services", "33AADCK2094R1Z3", "Tamil Nadu", "intra", 5.0, False, True, "ineligible", "Blocked credit u/s 17(5)(b) — outdoor catering / food"),
+        ("Metro Auto Care & Insurance", "33AABCM6418P1Z6", "Tamil Nadu", "intra", 18.0, False, True, "ineligible", "Blocked credit u/s 17(5)(a) — passenger motor vehicle servicing"),
+        ("Aravind Civil Contractors", "33AAACA7823N1Z0", "Tamil Nadu", "intra", 18.0, False, True, "ineligible", "Blocked credit u/s 17(5)(c) — factory building works contract"),
+        ("Pune CNC Spindles India Ltd", "27AAACP4820F1Z5", "Maharashtra", "inter", 18.0, True, True, "reversed", "ITC reversed under Rule 37 (payment beyond 180 days)"),
+        ("Hosur Fasteners Depot", "33AABCH3917Q1Z2", "Tamil Nadu", "intra", 12.0, True, True, "claimed", "Fastener consumables reconciled with stock register"),
+    ]
+    for p_idx in range(32):
+        sup_name, gstin, st_name, s_type, g_rate, elig, verif, itc_st, note = SUPPLIERS[p_idx % len(SUPPLIERS)]
+        inv_date = today - timedelta(days=int(p_idx * 13 + random.randint(1, 6)))
+        taxable = round(random.uniform(12500, 94000), 2)
+        gst = calculate_gst_values(taxable, g_rate, s_type, "exclusive")
+        itc = resolve_itc(gst["total_gst"], elig, verif, itc_st, note)
+        db.session.add(PurchaseGST(
+            supplier_name=sup_name,
+            supplier_gstin=gstin,
+            invoice_number=f"PUR-{inv_date.year}-{301 + p_idx:04d}",
+            invoice_date=inv_date,
+            supply_type=gst["supply_type"],
+            supplier_state=st_name,
+            tax_mode="exclusive",
+            taxable_amount=gst["taxable_amount"],
+            gst_rate=gst["gst_rate"],
+            cgst_amount=gst["cgst_amount"],
+            sgst_amount=gst["sgst_amount"],
+            igst_amount=gst["igst_amount"],
+            total_gst=gst["total_gst"],
+            total_amount=gst["total_amount"],
+            **itc,
+        ))
+
     db.session.commit()
+    ensure_default_integrations()
     print("Precision Engineering MSME data seeded. Training models...")
     print("Churn:", ml.train_churn(app.config["CHURN_DAYS"]))
     print("Segments:", ml.segment())

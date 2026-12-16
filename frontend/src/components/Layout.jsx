@@ -1,22 +1,25 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Dropdown } from "react-bootstrap";
-import { FiHome, FiUsers, FiCreditCard, FiTrendingUp, FiMessageSquare, FiAlertTriangle, FiSettings, FiLogOut, FiSearch, FiBell, FiCalendar, FiPlusCircle, FiFileText } from "react-icons/fi";
-import { FaRegLightbulb, FaRegGem, FaRobot, FaChartBar } from "react-icons/fa";
+import { FiHome, FiUsers, FiCreditCard, FiTrendingUp, FiMessageSquare, FiAlertTriangle, FiSettings, FiLogOut, FiSearch, FiBell, FiCalendar, FiPlusCircle, FiFileText, FiPercent, FiShield } from "react-icons/fi";
+import { FaRegLightbulb, FaRegGem, FaRobot, FaChartBar, FaCalculator } from "react-icons/fa";
 import api from "../api";
 import { useAuth } from "../AuthContext";
 import Dock from "./Dock";
+import { IntegrationsSymbol } from "./IntegrationBrand";
 
 const NAV = [
   ["/", FiHome, "Dashboard"],
   ["/customers", FiUsers, "Customers"],
   ["/revenue", FiCreditCard, "Revenue Management"],
+  ["/gst", FiPercent, "GST Management"],
   ["/ai-customers", FiTrendingUp, "AI Customer Analysis"],
   ["/feedback", FiMessageSquare, "Feedback Analysis"],
   ["/bi", FaRegLightbulb, "AI Business Intelligence"],
   ["/anomalies", FiAlertTriangle, "Anomaly Detection"],
   ["/clv", FaRegGem, "Customer Lifetime Value"],
   ["/ask", FaRobot, "Ask Your Business Data"],
+  ["/integrations", IntegrationsSymbol, "Integrations"],
 ];
 
 export default function Layout() {
@@ -63,6 +66,14 @@ export default function Layout() {
         item.menu = [
           { label: "Revenue Overview", icon: <FiCreditCard size={13} />, onClick: () => go("/revenue") },
           { label: "AI Forecast", icon: <FiTrendingUp size={13} />, onClick: () => go("/bi") },
+        ];
+      } else if (to === "/gst") {
+        item.openMenuOnClick = true;
+        item.onClick = () => go("/gst/calculator");
+        item.menu = [
+          { label: "GST Calculator", icon: <FaCalculator size={13} />, onClick: () => go("/gst/calculator") },
+          { label: "Sales GST", icon: <FiFileText size={13} />, onClick: () => go("/gst/sales") },
+          { label: "Purchase GST & ITC", icon: <FiShield size={13} />, onClick: () => go("/gst/purchases") },
         ];
       }
       return item;

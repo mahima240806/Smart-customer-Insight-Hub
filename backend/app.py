@@ -6,6 +6,8 @@ from sqlalchemy import event
 from config import Config
 from models import db
 from routes import api
+from gst import api_gst, migrate_gst_schema
+from integrations import api_integrations, ensure_default_integrations
 
 DIST_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend", "dist"))
 
@@ -14,7 +16,7 @@ def create_app():
     app.config.from_object(Config)
     origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
     CORS(app, origins=origins)
-    db.init_app(app); JWTManager(app); app.register_blueprint(api)
+    db.init_app(app); JWTManager(app); app.register_blueprint(api); app.register_blueprint(api_gst); app.register_blueprint(api_integrations)
 
     @app.get("/")
     @app.get("/<path:path>")
@@ -38,6 +40,8 @@ def create_app():
             def _fk_on(conn, _):
                 cur = conn.cursor(); cur.execute("PRAGMA foreign_keys=ON"); cur.close()
         db.create_all()
+        migrate_gst_schema()
+        ensure_default_integrations()
     return app
 
 app = create_app()

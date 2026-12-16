@@ -587,6 +587,7 @@ export default function Dock({
     if (!menuState || menuState.closing) return undefined;
     const onDown = e => {
       if (e.target?.closest?.('[data-dock-menu]')) return;
+      if (e.target?.closest?.(`[data-dock-menu-trigger="${menuState.index}"]`)) return;
       closeMenu(false);
     };
     window.addEventListener('pointerdown', onDown, true);
@@ -666,6 +667,7 @@ export default function Dock({
               ref={node => { itemRefs.current[index] = node; }}
               type="button"
               className={`dock-item ${item.className || ''}`.trim()}
+              data-dock-menu-trigger={index}
               aria-label={item.label}
               aria-current={active ? 'page' : undefined}
               data-active={active ? 'true' : 'false'}
@@ -691,9 +693,14 @@ export default function Dock({
                   openMenuFor(index, true);
                 }
               }}
-              onClick={() => {
+              onClick={e => {
                 if (pressingRef.current) { pressingRef.current = false; return; }
                 hopItem(index);
+                if (item.openMenuOnClick && item.menu?.length) {
+                  if (menuState && !menuState.closing && menuState.index === index) closeMenu(false);
+                  else openMenuFor(index, e.detail === 0);
+                  return;
+                }
                 item.onClick?.();
               }}
             >

@@ -13,6 +13,12 @@ import Anomalies from "./pages/Anomalies";
 import CLV from "./pages/CLV";
 import Ask from "./pages/Ask";
 import Settings from "./pages/Settings";
+import GSTCalculator from "./pages/GSTCalculator";
+import SalesGST from "./pages/SalesGST";
+import PurchaseGST from "./pages/PurchaseGST";
+import Integrations from "./pages/Integrations";
+import WhatsAppSettings from "./pages/WhatsAppSettings";
+import EmailSettings from "./pages/EmailSettings";
 
 const Private = ({ children }) => (useAuth().user ? children : <Navigate to="/login" />);
 export default function App() {
@@ -23,12 +29,19 @@ export default function App() {
       <Route path="customers" element={<Customers />} />
       <Route path="customers/:id" element={<CustomerProfile />} />
       <Route path="revenue" element={<Revenue />} />
+      <Route path="gst" element={<Navigate to="/gst/calculator" replace />} />
+      <Route path="gst/calculator" element={<GSTCalculator />} />
+      <Route path="gst/sales" element={<SalesGST />} />
+      <Route path="gst/purchases" element={<PurchaseGST />} />
       <Route path="ai-customers" element={<AICustomers />} />
       <Route path="feedback" element={<Feedback />} />
       <Route path="bi" element={<BI />} />
       <Route path="anomalies" element={<Anomalies />} />
       <Route path="clv" element={<CLV />} />
       <Route path="ask" element={<Ask />} />
+      <Route path="integrations" element={<Integrations />} />
+      <Route path="integrations/whatsapp" element={<WhatsAppSettings />} />
+      <Route path="integrations/email" element={<EmailSettings />} />
       <Route path="settings" element={<Settings />} />
       <Route path="*" element={<Navigate to="/" />} />
     </Route>
