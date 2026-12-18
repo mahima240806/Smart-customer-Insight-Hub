@@ -109,7 +109,12 @@ export default function Revenue() {
           }}>{c.name} · {c.city}</div>)}</div>}
         <label className="form-label small mt-2">Product</label>
         <select className="form-select mb-2" value={f.product_id} onChange={(e) => setF({ ...f, product_id: e.target.value })}>
-          <option value="">Choose a product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} ({inr(p.price)})</option>)}</select>
+          <option value="">Choose a product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} ({inr(p.price)} · Stock: {p.stock_qty ?? 0} {p.unit || "pcs"})</option>)}</select>
+        {prod && f.quantity > (prod.stock_qty ?? 0) && (
+          <div className="alert alert-danger py-1 px-2 small mb-2">
+            Insufficient stock: only {prod.stock_qty ?? 0} {prod.unit || "pcs"} available in inventory.
+          </div>
+        )}
         <div className="row g-2"><div className="col"><label className="form-label small">Quantity</label>
           <input type="number" min="1" className="form-control" value={f.quantity} onChange={(e) => setF({ ...f, quantity: Math.max(1, +e.target.value) })} /></div>
           <div className="col"><label className="form-label small">Payment method</label>

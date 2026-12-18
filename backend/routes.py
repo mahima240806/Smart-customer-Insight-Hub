@@ -127,17 +127,21 @@ def add_interaction(cid):
 # ------------- MODULE 2: REVENUE -------------
 @api.get("/products")
 @jwt_required()
-def products(): return ok([p.to_dict() for p in Product.query.order_by(Product.name)])
+def products():
+    from inventory import serialize_product
+    return ok([serialize_product(p) for p in Product.query.filter(Product.is_active == True).order_by(Product.name)])
 
 @api.post("/sales")
 @jwt_required()
 def record_sale():
     from gst import calculate_gst_values, infer_state_and_supply, next_invoice_number
+    from inventory import apply_stock_movement
     d = request.json or {}
     c = db.get_or_404(Customer, d.get("customer_id"))
     p = db.get_or_404(Product, d.get("product_id"))
     qty = int(d.get("quantity", 1) or 1)
     if qty < 1: return err("Quantity must be at least 1")
+    sale_status = d.get("status") if d.get("status") in ("active", "cancelled") else "active"
     base_amt = round(float(p.price) * qty, 2)
     gst_rate = float(d.get("gst_rate", 18) if d.get("gst_rate") not in (None, "") else 18)
     tax_mode = d.get("tax_mode") if d.get("tax_mode") in ("exclusive", "inclusive") else "exclusive"
@@ -153,21 +157,37 @@ def record_sale():
     inv_no = (d.get("invoice_number") or "").strip() or next_invoice_number(date.today())
     if Sale.query.filter_by(invoice_number=inv_no).first():
         return err("Invoice number already exists")
-    s = Sale(
-        customer_id=c.id, product_id=p.id, quantity=qty, amount=amt, sale_date=date.today(),
-        invoice_number=inv_no, taxable_amount=calc["taxable_amount"], gst_rate=calc["gst_rate"],
-        supply_type=supply, customer_state=state, tax_mode=tax_mode,
-        cgst_amount=calc["cgst_amount"], sgst_amount=calc["sgst_amount"],
-        igst_amount=calc["igst_amount"], total_gst=calc["total_gst"], status="active",
-    )
-    db.session.add(s); db.session.flush()
-    st = "paid" if paid >= amt else "partial" if paid > 0 else "pending"
-    db.session.add(Payment(sale_id=s.id, customer_id=s.customer_id, amount_paid=paid, due_amount=round(amt - paid, 2),
-                           payment_date=date.today() if paid else None, due_date=date.today() + timedelta(days=15),
-                           method=d.get("method", "UPI"), status=st))
-    if st != "paid":
-        db.session.add(Followup(customer_id=s.customer_id, reason=f"Collect {inr(amt-paid)}", due_date=date.today() + timedelta(days=15)))
-    db.session.commit(); return ok(s.to_dict(), "Sale recorded", 201)
+    try:
+        s = Sale(
+            customer_id=c.id, product_id=p.id, quantity=qty, amount=amt, sale_date=date.today(),
+            invoice_number=inv_no, taxable_amount=calc["taxable_amount"], gst_rate=calc["gst_rate"],
+            supply_type=supply, customer_state=state, tax_mode=tax_mode,
+            cgst_amount=calc["cgst_amount"], sgst_amount=calc["sgst_amount"],
+            igst_amount=calc["igst_amount"], total_gst=calc["total_gst"], status=sale_status,
+        )
+        db.session.add(s); db.session.flush()
+        if sale_status == "active":
+            apply_stock_movement(
+                p, -qty, "sale_deduction",
+                f"Sale invoice {inv_no} ({c.company or c.name})",
+                reference_type="sale", reference_id=s.id, reference_key=f"sale:{s.id}:deduct",
+            )
+        st = "paid" if (sale_status == "cancelled" or paid >= amt) else "partial" if paid > 0 else "pending"
+        db.session.add(Payment(sale_id=s.id, customer_id=s.customer_id, amount_paid=0 if sale_status == "cancelled" else paid,
+                               due_amount=0 if sale_status == "cancelled" else round(amt - paid, 2),
+                               payment_date=date.today() if (paid and sale_status == "active") else None,
+                               due_date=date.today() + timedelta(days=15),
+                               method=d.get("method", "UPI"), status=st))
+        if sale_status == "active" and st != "paid":
+            db.session.add(Followup(customer_id=s.customer_id, reason=f"Collect {inr(amt-paid)}", due_date=date.today() + timedelta(days=15)))
+        db.session.commit()
+    except ValueError as e:
+        db.session.rollback()
+        return err(str(e), 400)
+    except Exception:
+        db.session.rollback()
+        return err("Failed to record sale", 500)
+    return ok(s.to_dict(), "Sale recorded", 201)
 
 @api.get("/revenue/summary")
 @jwt_required()

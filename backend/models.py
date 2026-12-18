@@ -37,7 +37,18 @@ class Interaction(db.Model, Mixin):
 
 class Product(db.Model, Mixin):
     id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(100)); category = db.Column(db.String(50)); price = db.Column(db.Numeric(10, 2))
+    name = db.Column(db.String(100), nullable=False)
+    sku = db.Column(db.String(50), unique=True, index=True)
+    category = db.Column(db.String(50), default="General")
+    description = db.Column(db.Text, default="")
+    unit = db.Column(db.String(20), default="pcs")
+    purchase_price = db.Column(db.Numeric(10, 2), default=0)
+    price = db.Column(db.Numeric(10, 2), nullable=False)
+    stock_qty = db.Column(db.Integer, default=0, nullable=False)
+    min_stock = db.Column(db.Integer, default=10, nullable=False)
+    image_url = db.Column(db.Text, default="")
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 class Sale(db.Model, Mixin):
     id = db.Column(db.Integer, primary_key=True)
@@ -123,8 +134,26 @@ class PurchaseGST(db.Model, Mixin):
     eligible_itc_amount = db.Column(db.Numeric(12, 2), default=0)
     claimed_itc_amount = db.Column(db.Numeric(12, 2), default=0)
     reversed_itc_amount = db.Column(db.Numeric(12, 2), default=0)
+    product_id = db.Column(db.Integer, db.ForeignKey("product.id", ondelete="SET NULL"), nullable=True, index=True)
+    quantity = db.Column(db.Integer, default=0)
+    receive_stock = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class StockMovement(db.Model, Mixin):
+    id = db.Column(db.Integer, primary_key=True)
+    product_id = db.Column(db.Integer, db.ForeignKey("product.id", ondelete="CASCADE"), nullable=False, index=True)
+    movement_type = db.Column(db.String(25), nullable=False, index=True)
+    quantity_change = db.Column(db.Integer, nullable=False)
+    previous_qty = db.Column(db.Integer, nullable=False)
+    new_qty = db.Column(db.Integer, nullable=False)
+    unit_cost = db.Column(db.Numeric(10, 2), default=0)
+    reason = db.Column(db.String(255), nullable=False, default="")
+    reference_type = db.Column(db.String(30), default="manual", index=True)
+    reference_id = db.Column(db.Integer, nullable=True, index=True)
+    reference_key = db.Column(db.String(80), unique=True, nullable=True)
+    created_by = db.Column(db.String(100), default="System")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
 
 class IntegrationConfig(db.Model, Mixin):
     id = db.Column(db.Integer, primary_key=True)

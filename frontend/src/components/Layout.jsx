@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Dropdown } from "react-bootstrap";
 import { FiHome, FiUsers, FiCreditCard, FiTrendingUp, FiMessageSquare, FiAlertTriangle, FiSettings, FiLogOut, FiSearch, FiBell, FiCalendar, FiPlusCircle, FiFileText, FiPercent, FiShield } from "react-icons/fi";
 import { FaRegLightbulb, FaRegGem, FaRobot, FaChartBar, FaCalculator } from "react-icons/fa";
+import { Boxes } from "lucide-react";
 import api from "../api";
 import { useAuth } from "../AuthContext";
 import Dock from "./Dock";
@@ -12,6 +13,7 @@ const NAV = [
   ["/", FiHome, "Dashboard"],
   ["/customers", FiUsers, "Customers"],
   ["/revenue", FiCreditCard, "Revenue Management"],
+  ["/inventory", Boxes, "Inventory"],
   ["/gst", FiPercent, "GST Management"],
   ["/ai-customers", FiTrendingUp, "AI Customer Analysis"],
   ["/feedback", FiMessageSquare, "Feedback Analysis"],

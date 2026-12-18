@@ -6,6 +6,7 @@ from app import app
 from models import db, User, Customer, Product, Sale, Payment, Interaction, Feedback, Followup, GSTRate, PurchaseGST
 from gst import calculate_gst_values, ensure_default_rates, infer_state_and_supply, resolve_itc
 from integrations import ensure_default_integrations
+from inventory import migrate_inventory_schema
 import ml
 
 random.seed(24)
@@ -319,6 +320,7 @@ with app.app_context():
         ))
 
     db.session.commit()
+    migrate_inventory_schema()
     ensure_default_integrations()
     print("Precision Engineering MSME data seeded. Training models...")
     print("Churn:", ml.train_churn(app.config["CHURN_DAYS"]))

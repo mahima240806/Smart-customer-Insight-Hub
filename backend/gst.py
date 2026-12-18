@@ -461,12 +461,46 @@ def sales_gst():
 @api_gst.put("/sales/<int:sid>/cancel")
 @jwt_required()
 def toggle_cancel_sale(sid):
+    from inventory import apply_stock_movement
+    from models import StockMovement
     s = db.get_or_404(Sale, sid)
     d = request.json or {}
     new_status = d.get("status")
-    if new_status not in ("active", "cancelled"):
-        new_status = "cancelled" if s.status != "cancelled" else "active"
-    s.status = new_status
+    if new_status not in ("active", "cancelled", "returned"):
+        new_status = "cancelled" if s.status == "active" else "active"
+
+    prev_status = s.status or "active"
+    if new_status != prev_status and s.product_id and int(s.quantity or 0) > 0:
+        p = db.session.get(Product, s.product_id)
+        if p:
+            prior = (
+                StockMovement.query.filter_by(reference_type="sale", reference_id=s.id)
+                .order_by(StockMovement.id.asc())
+                .all()
+            )
+            net_change = sum(int(m.quantity_change) for m in prior)
+            try:
+                if new_status in ("cancelled", "returned") and prev_status == "active":
+                    # Restore only if a net sale deduction exists (or track return cycle without duplicate inflation)
+                    if net_change < 0:
+                        apply_stock_movement(
+                            p, abs(net_change), "sale_return",
+                            f"Stock restored — Invoice {s.invoice_number} {new_status}",
+                            reference_type="sale", reference_id=s.id,
+                            reference_key=f"sale:{s.id}:return:{len(prior) + 1}",
+                        )
+                elif new_status == "active" and prev_status in ("cancelled", "returned"):
+                    apply_stock_movement(
+                        p, -int(s.quantity), "sale_deduction",
+                        f"Stock deducted — Invoice {s.invoice_number} restored",
+                        reference_type="sale", reference_id=s.id,
+                        reference_key=f"sale:{s.id}:deduct:{len(prior) + 1}",
+                    )
+            except ValueError as e:
+                db.session.rollback()
+                return err(str(e), 400)
+
+    s.status = "cancelled" if new_status in ("cancelled", "returned") else "active"
     db.session.commit()
     return ok(s.to_dict(), f"Invoice {s.invoice_number} marked as {s.status}")
 
@@ -640,11 +674,16 @@ def _save_purchase(record, d):
     record.eligible_itc_amount = itc["eligible_itc_amount"]
     record.claimed_itc_amount = itc["claimed_itc_amount"]
     record.reversed_itc_amount = itc["reversed_itc_amount"]
+    raw_pid = d.get("product_id")
+    record.product_id = int(raw_pid) if raw_pid not in (None, "", 0, "0") else None
+    record.quantity = max(0, int(d.get("quantity") or 0))
+    record.receive_stock = bool(d.get("receive_stock"))
 
 
 @api_gst.post("/purchases")
 @jwt_required()
 def create_purchase():
+    from inventory import sync_purchase_stock
     d = request.json or {}
     msg = _validate_purchase_payload(d)
     if msg:
@@ -652,16 +691,20 @@ def create_purchase():
     rec = PurchaseGST()
     try:
         _save_purchase(rec, d)
+        db.session.add(rec)
+        db.session.flush()
+        sync_purchase_stock(rec, rec.product_id, rec.quantity, rec.receive_stock)
+        db.session.commit()
     except ValueError as e:
-        return err(str(e))
-    db.session.add(rec)
-    db.session.commit()
+        db.session.rollback()
+        return err(str(e), 400)
     return ok(rec.to_dict(), "Purchase GST record saved", 201)
 
 
 @api_gst.put("/purchases/<int:pid>")
 @jwt_required()
 def update_purchase(pid):
+    from inventory import sync_purchase_stock
     rec = db.get_or_404(PurchaseGST, pid)
     d = request.json or {}
     merged = {**rec.to_dict(), **d}
@@ -670,16 +713,24 @@ def update_purchase(pid):
         return err(msg)
     try:
         _save_purchase(rec, merged)
+        sync_purchase_stock(rec, rec.product_id, rec.quantity, rec.receive_stock)
+        db.session.commit()
     except ValueError as e:
-        return err(str(e))
-    db.session.commit()
+        db.session.rollback()
+        return err(str(e), 400)
     return ok(rec.to_dict(), "Purchase GST record updated")
 
 
 @api_gst.delete("/purchases/<int:pid>")
 @jwt_required()
 def delete_purchase(pid):
+    from inventory import sync_purchase_stock
     rec = db.get_or_404(PurchaseGST, pid)
-    db.session.delete(rec)
-    db.session.commit()
+    try:
+        sync_purchase_stock(rec, rec.product_id, 0, False)
+        db.session.delete(rec)
+        db.session.commit()
+    except ValueError as e:
+        db.session.rollback()
+        return err(str(e), 400)
     return ok(msg="Purchase GST record deleted")

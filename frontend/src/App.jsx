@@ -19,6 +19,7 @@ import PurchaseGST from "./pages/PurchaseGST";
 import Integrations from "./pages/Integrations";
 import WhatsAppSettings from "./pages/WhatsAppSettings";
 import EmailSettings from "./pages/EmailSettings";
+import Inventory from "./pages/Inventory";
 
 const Private = ({ children }) => (useAuth().user ? children : <Navigate to="/login" />);
 export default function App() {
@@ -29,6 +30,7 @@ export default function App() {
       <Route path="customers" element={<Customers />} />
       <Route path="customers/:id" element={<CustomerProfile />} />
       <Route path="revenue" element={<Revenue />} />
+      <Route path="inventory" element={<Inventory />} />
       <Route path="gst" element={<Navigate to="/gst/calculator" replace />} />
       <Route path="gst/calculator" element={<GSTCalculator />} />
       <Route path="gst/sales" element={<SalesGST />} />

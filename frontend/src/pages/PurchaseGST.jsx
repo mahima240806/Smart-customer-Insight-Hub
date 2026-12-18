@@ -25,6 +25,9 @@ const emptyForm = () => ({
   itc_verified: false,
   itc_status: "pending",
   itc_rule_note: "",
+  product_id: "",
+  quantity: "",
+  receive_stock: false,
 });
 
 const statusBadgeClass = (st) => {
@@ -37,6 +40,7 @@ export default function PurchaseGST() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState({ items: [], summary: {}, monthly: [], yearly: [] });
   const [rates, setRates] = useState([]);
+  const [invProducts, setInvProducts] = useState([]);
 
   const [search, setSearch] = useState("");
   const [fromDate, setFromDate] = useState("");
@@ -53,8 +57,9 @@ export default function PurchaseGST() {
   const [delTarget, setDelTarget] = useState(null);
 
   const loadRates = async () => {
-    const r = await api.get("/gst/rates");
+    const [r, p] = await Promise.all([api.get("/gst/rates"), api.get("/inventory/products")]);
     setRates(r.data?.rates || []);
+    setInvProducts(p.data || []);
   };
 
   const loadPurchases = async (overrides = {}) => {
@@ -111,6 +116,9 @@ export default function PurchaseGST() {
       itc_verified: Boolean(row.itc_verified),
       itc_status: row.itc_status || "pending",
       itc_rule_note: row.itc_rule_note || "",
+      product_id: row.product_id ? String(row.product_id) : "",
+      quantity: row.quantity ? String(row.quantity) : "",
+      receive_stock: Boolean(row.receive_stock),
     });
     setFormError("");
     setShowModal(true);
@@ -573,6 +581,48 @@ export default function PurchaseGST() {
                   value={form.itc_rule_note}
                   onChange={(e) => setForm({ ...form, itc_rule_note: e.target.value })}
                   placeholder="e.g. Verified in GSTR-2B; or Blocked u/s 17(5)"
+                />
+              </Col>
+
+              <Col md={12}>
+                <hr className="my-1" />
+                <div className="fw-semibold mb-2">Inventory Stock Receipt (Optional)</div>
+              </Col>
+              <Col md={5}>
+                <Form.Label className="small fw-semibold">Link Inventory Product</Form.Label>
+                <Form.Select
+                  size="sm"
+                  value={form.product_id}
+                  onChange={(e) => setForm({ ...form, product_id: e.target.value, receive_stock: Boolean(e.target.value) })}
+                >
+                  <option value="">Not linked to stock item</option>
+                  {invProducts.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.sku} · Stock: {p.stock_qty})
+                    </option>
+                  ))}
+                </Form.Select>
+              </Col>
+              <Col md={3}>
+                <Form.Label className="small fw-semibold">Quantity Received</Form.Label>
+                <Form.Control
+                  size="sm"
+                  type="number"
+                  min={0}
+                  value={form.quantity}
+                  disabled={!form.product_id}
+                  onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+                  placeholder="0"
+                />
+              </Col>
+              <Col md={4} className="d-flex align-items-end pb-1">
+                <Form.Check
+                  type="switch"
+                  id="pur-receive-stock"
+                  label="Receive into Inventory Stock"
+                  checked={Boolean(form.receive_stock)}
+                  disabled={!form.product_id}
+                  onChange={(e) => setForm({ ...form, receive_stock: e.target.checked })}
                 />
               </Col>
             </Row>
